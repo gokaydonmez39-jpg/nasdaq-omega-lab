@@ -3,15 +3,16 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Connection-only preflight or admitted race'
+        description: 'Connection-only preflight, admitted race or fault experiment'
         required: true
         default: preflight
         type: choice
         options:
           - preflight
           - race
+          - fault
       epoch:
-        description: 'Pre-admitted synthetic test epoch (race only)'
+        description: 'Pre-admitted synthetic test epoch (race or fault)'
         required: false
         type: string
 permissions:
@@ -30,7 +31,12 @@ jobs:
           python-version: '3.12'
       - run: python -m unittest -v
       - run: python -m pip install 'psycopg[binary]==3.2.9'
-      - run: python race_neon.py
+      - run: |
+          if [ "$XRAY_MODE" = fault ]; then
+            python fault_neon.py
+          else
+            python race_neon.py
+          fi
         env:
           XRAY_REMOTE_LAB: '1'
           XRAY_MODE: ${{ inputs.mode }}
