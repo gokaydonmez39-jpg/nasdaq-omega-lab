@@ -2,7 +2,7 @@
 import concurrent.futures as cf
 import hashlib, json, os, re, sys, threading, time
 from validator import verify, N, DB, ROLES, EPOCH_RE
-from neon_diagnostics import LabConnectionError, safe_connection_category, validate_target
+from neon_diagnostics import LabConnectionError, safe_connection_category, validate_target, trusted_ca_bundle
 
 OBSERVER = 'xray_lab_observer'
 KEYS = {ROLES[0]:'XRAY_NEON_A', ROLES[1]:'XRAY_NEON_B', OBSERVER:'XRAY_NEON_OBSERVER'}
@@ -22,7 +22,7 @@ def connection_options(raw, role):
     if d.get('dbname')!=DB or d.get('user')!=role or not d.get('password'):
         raise ValueError('WRONG_LAB_IDENTITY')
     channel=validate_target(host,d['password'],d.get('channel_binding','prefer'))
-    return dict(host=host,port=5432,dbname=DB,user=role,password=d['password'],sslmode='verify-full',sslrootcert='system',channel_binding=channel,connect_timeout=12,application_name='xray-remote-race')
+    return dict(host=host,port=5432,dbname=DB,user=role,password=d['password'],sslmode='verify-full',sslrootcert=trusted_ca_bundle(),channel_binding=channel,connect_timeout=12,application_name='xray-remote-race')
 
 def main():
     import psycopg
