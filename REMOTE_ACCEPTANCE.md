@@ -1,12 +1,9 @@
 # Remote Neon acceptance (manual, synthetic only)
 
-Use the dedicated acceptance-lab branch and nasdaq_lab database. Add three repository Actions secrets, each a direct (not pooled) connection string for its exact restricted role:
-- XRAY_NEON_A: xray_lab_a
-- XRAY_NEON_B: xray_lab_b
-- XRAY_NEON_OBSERVER: xray_lab_observer
+The current workflow has two modes. Select **preflight** first and leave epoch blank. Preflight makes three bounded, direct TLS connections to the verified lab endpoint and checks the exact identities. It does not create admissions, claim ownership, or write a receipt. It reports only fixed error categories, role names, client library version and non-secret session evidence. A preflight PASS is not a race PASS.
 
-Never use the owner role, commit connection strings, share credentials in chat, or run this against production. Review the exact workflow and code before adding secrets. The admission epoch must be created by the authorized lab owner separately and must have at least 180 seconds remaining at preflight. Do not reuse an epoch. Run only from main, once per admission. This job has no scheduler and no access to Sheets or trading APIs.
+For **race**, use a fresh epoch from the separate admission operator and at least 180 seconds remaining at admission check. No administrator connection is permitted in CI. The three restricted repository Actions secrets remain XRAY_NEON_A, XRAY_NEON_B, XRAY_NEON_OBSERVER. Use direct raw PostgreSQL URIs, never psql wrappers, masked passwords, pooled endpoints, or an owner role. The approved endpoint is constrained by its SHA-256. Hostname and certificate verification stay verify-full and source channel_binding=require is preserved. Client TLS is checked through the libpq connection, not the server-side proxy hop.
 
-Acceptance: 16 distinct direct TLS PostgreSQL sessions, positive common overlap, observed lock wait, exactly one winner, 15 BUSY, successful terminal commit and independent observer with matching SHA-256 before expiry. The actual database record must be read independently after the run. Real remote CI remains untested until those records exist. Local ephemeral CI success is not remote acceptance.
+Race acceptance: 16 independent sessions, positive overlap, real lock waiting, 1 CLAIMED, 15 BUSY, commit, independent observer and SHA-256, plus a single committed receipt independently read back. A separate connector readback and safe compute suspension are still required. The durable receipt records an observation time, not either transaction's exact commit time. All tests are synthetic. Manual dispatch only; no production authority, Sheets access or schedule.
 
-Secrets should be removed from the repository after the one-shot experiment; rotate the dedicated lab credentials if exposure is suspected. No production recovery authority.
+The previous ephemeral CI run remains a separate accepted experiment. Do not expose secrets in logs or source. Review exact commit before dispatch; secret removal or credential rotation requires separate authorization.

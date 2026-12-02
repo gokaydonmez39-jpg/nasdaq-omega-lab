@@ -2,9 +2,17 @@ name: XRAY remote Neon acceptance
 on:
   workflow_dispatch:
     inputs:
-      epoch:
-        description: 'Pre-admitted synthetic test epoch'
+      mode:
+        description: 'Connection-only preflight or admitted race'
         required: true
+        default: preflight
+        type: choice
+        options:
+          - preflight
+          - race
+      epoch:
+        description: 'Pre-admitted synthetic test epoch (race only)'
+        required: false
         type: string
 permissions:
   contents: read
@@ -25,6 +33,7 @@ jobs:
       - run: python race_neon.py
         env:
           XRAY_REMOTE_LAB: '1'
+          XRAY_MODE: ${{ inputs.mode }}
           XRAY_TEST_EPOCH: ${{ inputs.epoch }}
           XRAY_NEON_A: ${{ secrets.XRAY_NEON_A }}
           XRAY_NEON_B: ${{ secrets.XRAY_NEON_B }}
