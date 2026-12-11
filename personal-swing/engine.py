@@ -288,7 +288,8 @@ def normalize_alpaca_raw_bar(raw, symbol):
     return clean
 
 
-def live_read(symbols,asof, *, isolate_symbol_errors=False, on_bar_contract_error=None):
+def live_read(symbols,asof, *, isolate_symbol_errors=False, on_bar_contract_error=None,
+              on_bar_contract_subreason=None):
     """Read-only Alpaca IEX REST transport; validated pagination and raw-bar mapping.
 
     No broker, trading, account or order endpoints are invoked.
@@ -352,13 +353,18 @@ def live_read(symbols,asof, *, isolate_symbol_errors=False, on_bar_contract_erro
                                    ('timestamp','open','high','low','close','volume'))
                     markers.update('ALPACA_INVALID_'+f+'_' for f in
                                    ('open','high','low','close','volume'))
-                    if str(exc) not in {m+sym for m in markers}:
+                    matched=next((m for m in markers if str(exc)==m+sym),None)
+                    if matched is None:
                         raise
                     quarantined.add(sym)
                     result[sym]=[]
                     # Fixed event only: no symbol, provider payload or exception.
                     if on_bar_contract_error is not None:
                         on_bar_contract_error()
+                    # Derive only from the already validated fixed marker, not
+                    # from a provider payload, symbol or raw exception string.
+                    if on_bar_contract_subreason is not None:
+                        on_bar_contract_subreason(matched[len('ALPACA_'):-1].upper())
                 else:
                     result[sym].extend(validated)
             # The natural EOD path requires an explicit provider pagination receipt.

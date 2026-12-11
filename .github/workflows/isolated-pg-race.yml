@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   acceptance:
-    if: github.repository == 'gokaydonmez39-jpg/nasdaq-omega-lab' && github.ref == 'refs/heads/xray-nasdaq-runtime-recovery-20261211' && github.event_name == 'workflow_dispatch' &&
+    if: github.repository == 'gokaydonmez39-jpg/nasdaq-omega-lab' && github.ref == 'refs/heads/xray-nasdaq-neon-acceptance-20261211' && github.event_name == 'workflow_dispatch' &&
       github.run_attempt == 1
     runs-on: ubuntu-26.04
     env:
@@ -26,19 +26,22 @@ jobs:
         7731027a5b067dbd12e0ee486f078237b85305503e8d36ab06c15cca58ba110c  lab/test_integrated_acceptance.py
         451d83cee851efbceb7d3a1a3b6de1a8d90e74997b143fbab17d624580a9cea1  lab/test_local_completion_audit.py
         6c74c02558a4a57e75f78c5c68442f3b1fc54a5529f14e0487758915562f7555  lab/test_local_shared_epoch.py
-        4fe610b61cc62aed5aec9935adbc4205c8d79437d93bd11636ed6166a1c7038a  personal-swing/daily_job.py
-        d4ce55758357b06cc1265ecfc771792840b643215cae9bc1e3b1efc5b14cd2b0  personal-swing/engine.py
+        bfcc38e862d74f7a38031f0b8f9a1feb8fd96c263402a55728f272e9d2e64a11  personal-swing/daily_job.py
+        3ff4064034bab70cf20188d22bb1e08164598997e677484df83fed4277d6776d  personal-swing/engine.py
         e888afeb40a6130fd80379cc59123d4653dee9d8f5ca8eb0dfc1813642dee0b8  personal-swing/epoch_lease.py
         554de672361fd74816a1515b2dfbc1d5dcc8f1b36c8d1f5083754a211dde5969  personal-swing/fallback_source_provenance.py
         da7440ad83894b2f22e6e5847507770c2fd789d2af94f76ea6df9f15c9b566f1  personal-swing/local_epoch_recovery.py
         c91e4d0b66ab4c800fa2c329b94e70b284c96019f371035523240c26bdf42ed5  personal-swing/nasdaq_watchlist_477.json
         00affc41d7c49e9c28d83601ce37bc77556060c716d5be40bbdb8369a271abf0  personal-swing/requirements.txt
         98987bb7218535c147d4ccb55a3163ec781f52e4f967d969bc8d939b66ff9443  personal-swing/runner.py
-        44ea61039fd91b1c440b9bf0b6bc8be5fb8a15d2dc14f44d5f7210e2c94c70f4  personal-swing/safe_eod_diagnostics.py
+        63bc5252a40c8e8e6dee687654c146251066e76edd4341044d8f89560c223102  personal-swing/safe_eod_diagnostics.py
         ab849a9c0506d698ac6992d265b8050380c5ed8f0d86cf7e8476dcf67583e985  personal-swing/schedule_failover.py
         3397064d7454b7a3924a9e7512467097d410f8e9a584d94206bdb2bb956654ec  personal-swing/test_fallback_source_provenance.py
         77b34dc665f98494787582625084a17c37519fa5a84777cb143d10cfd1faee0e  personal-swing/test_local_quota_recovery.py
         ea52f27ce459c9cdcfda61bf4b83cd04218e738dd09fcc2d6da2fd2f4fc32a5c  personal-swing/tracker.py
+        ae8fddf5edd6ac706de4066ecc2ebcc0281a494cfb31033a0fe4cbc2e891c62d  personal-swing/test_real_neon_boundary.py
+        bb085d9d6ce50602a783f84f723097f6764292bf93589175e69a337234b73120  personal-swing/test_opening_bar_integration.py
+        3b065ca5d26ab10ce0f40da0d5c7bfd34b0c06bcd318d0ca644e81519659871e  personal-swing/neon_shadow_v3.py
         FILES
     - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
       with:
@@ -151,7 +154,7 @@ jobs:
             source = Path("/src")
             script_paths = sorted([*source.glob("lab/*.py"), *source.glob("personal-swing/*.py")])
             assets = [source / "personal-swing" / name for name in ("nasdaq_watchlist_477.json", "requirements.txt")]
-            require(len(script_paths) == 16 and all(p.is_file() and os.access(p, os.R_OK) for p in [*script_paths, *assets]),
+            require(len(script_paths) == 19 and all(p.is_file() and os.access(p, os.R_OK) for p in [*script_paths, *assets]),
                     "SOURCE_FILES")
             require(Path.cwd() == source / "personal-swing", "WORKING_DIRECTORY")
             require(os.environ.get("TMPDIR") == "/tmp" and Path.home() == Path("/tmp/home"), "TEMP_ENVIRONMENT")
@@ -169,8 +172,8 @@ jobs:
                     elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
                         imports.add(node.module)
 
-            # Both modules are lazy imports on excluded Neon or live authority paths.
-            excluded = {"neon_shadow_v3", "natural_run_readonly_probe"}
+            # Only the live authority probe is outside this approved synthetic scope.
+            excluded = {"natural_run_readonly_probe"}
             require(excluded <= imports, "EXPECTED_PRODUCTION_ONLY_IMPORTS")
             for name in sorted((imports - excluded) | {"numpy", "pandas", "pyluach", "toolz", "tzdata", "dateutil", "korean_lunar_calendar"}):
                 try:
@@ -265,11 +268,13 @@ jobs:
             "test_local_shared_epoch",
             "test_local_completion_audit",
             "test_integrated_acceptance",
+            "test_opening_bar_integration",
+            "test_real_neon_boundary",
         ])
         result = unittest.TextTestRunner(verbosity=1).run(suite)
-        if not result.wasSuccessful() or result.testsRun != 41 or result.skipped:
+        if not result.wasSuccessful() or result.testsRun != 51 or result.skipped:
             raise SystemExit(1)
-        print("SYNTHETIC_ACCEPTANCE_PASS tests=41/41 skipped=0")
+        print("SYNTHETIC_ACCEPTANCE_PASS tests=51/51 skipped=0")
         PYTHON
         CONTAINER
     - name: Verify source integrity after tests
@@ -283,18 +288,21 @@ jobs:
         7731027a5b067dbd12e0ee486f078237b85305503e8d36ab06c15cca58ba110c  lab/test_integrated_acceptance.py
         451d83cee851efbceb7d3a1a3b6de1a8d90e74997b143fbab17d624580a9cea1  lab/test_local_completion_audit.py
         6c74c02558a4a57e75f78c5c68442f3b1fc54a5529f14e0487758915562f7555  lab/test_local_shared_epoch.py
-        4fe610b61cc62aed5aec9935adbc4205c8d79437d93bd11636ed6166a1c7038a  personal-swing/daily_job.py
-        d4ce55758357b06cc1265ecfc771792840b643215cae9bc1e3b1efc5b14cd2b0  personal-swing/engine.py
+        bfcc38e862d74f7a38031f0b8f9a1feb8fd96c263402a55728f272e9d2e64a11  personal-swing/daily_job.py
+        3ff4064034bab70cf20188d22bb1e08164598997e677484df83fed4277d6776d  personal-swing/engine.py
         e888afeb40a6130fd80379cc59123d4653dee9d8f5ca8eb0dfc1813642dee0b8  personal-swing/epoch_lease.py
         554de672361fd74816a1515b2dfbc1d5dcc8f1b36c8d1f5083754a211dde5969  personal-swing/fallback_source_provenance.py
         da7440ad83894b2f22e6e5847507770c2fd789d2af94f76ea6df9f15c9b566f1  personal-swing/local_epoch_recovery.py
         c91e4d0b66ab4c800fa2c329b94e70b284c96019f371035523240c26bdf42ed5  personal-swing/nasdaq_watchlist_477.json
         00affc41d7c49e9c28d83601ce37bc77556060c716d5be40bbdb8369a271abf0  personal-swing/requirements.txt
         98987bb7218535c147d4ccb55a3163ec781f52e4f967d969bc8d939b66ff9443  personal-swing/runner.py
-        44ea61039fd91b1c440b9bf0b6bc8be5fb8a15d2dc14f44d5f7210e2c94c70f4  personal-swing/safe_eod_diagnostics.py
+        63bc5252a40c8e8e6dee687654c146251066e76edd4341044d8f89560c223102  personal-swing/safe_eod_diagnostics.py
         ab849a9c0506d698ac6992d265b8050380c5ed8f0d86cf7e8476dcf67583e985  personal-swing/schedule_failover.py
         3397064d7454b7a3924a9e7512467097d410f8e9a584d94206bdb2bb956654ec  personal-swing/test_fallback_source_provenance.py
         77b34dc665f98494787582625084a17c37519fa5a84777cb143d10cfd1faee0e  personal-swing/test_local_quota_recovery.py
         ea52f27ce459c9cdcfda61bf4b83cd04218e738dd09fcc2d6da2fd2f4fc32a5c  personal-swing/tracker.py
+        ae8fddf5edd6ac706de4066ecc2ebcc0281a494cfb31033a0fe4cbc2e891c62d  personal-swing/test_real_neon_boundary.py
+        bb085d9d6ce50602a783f84f723097f6764292bf93589175e69a337234b73120  personal-swing/test_opening_bar_integration.py
+        3b065ca5d26ab10ce0f40da0d5c7bfd34b0c06bcd318d0ca644e81519659871e  personal-swing/neon_shadow_v3.py
         FILES
-        printf 'SOURCE_INTEGRITY_PASS files=18/18\n'
+        printf 'SOURCE_INTEGRITY_PASS files=21/21\n'
