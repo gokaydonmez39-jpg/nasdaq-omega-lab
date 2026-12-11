@@ -5,14 +5,15 @@ permissions:
   contents: read
 jobs:
   acceptance:
-    if: github.repository == 'gokaydonmez39-jpg/nasdaq-omega-lab' && github.ref == 'refs/heads/xray-nasdaq-isolation-recovery-20261211' && github.event_name == 'workflow_dispatch' &&
+    if: github.repository == 'gokaydonmez39-jpg/nasdaq-omega-lab' && github.ref == 'refs/heads/xray-nasdaq-runtime-recovery-20261211' && github.event_name == 'workflow_dispatch' &&
       github.run_attempt == 1
     runs-on: ubuntu-26.04
     env:
-      PYTHON_IMAGE: docker.io/library/python@sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d
+      PYTHON_IMAGE: docker.io/library/python@sha256:1e779b7cd34cfa31225685e16e8a09af62eebdc4901ad95e9858c4764338b596
     timeout-minutes: 10
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      id: checkout
       with:
         persist-credentials: false
     - name: Verify authorized source manifest
@@ -81,7 +82,7 @@ jobs:
           --mount "type=bind,source=$GITHUB_WORKSPACE/personal-swing,target=/src/personal-swing,readonly,bind-recursive=disabled" \
           --mount "type=bind,source=$input,target=/input,readonly,bind-recursive=disabled" \
           --workdir /src/personal-swing --entrypoint /usr/bin/env "$PYTHON_IMAGE" \
-          -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp/home LC_ALL=C.UTF-8 \
+          -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp/home TMPDIR=/tmp LC_ALL=C.UTF-8 \
           PYTHONDONTWRITEBYTECODE=1 /bin/sh -eu -s <<'CONTAINER'
         python - <<'PYTHON'
         import errno
@@ -126,6 +127,137 @@ jobs:
           --no-cache-dir --disable-pip-version-check --only-binary=:all: \
           --require-hashes -r /input/requirements.lock
         "$py" -m pip --isolated check
+        cat > /tmp/nasdaq-runtime-preflight.py <<'PREFLIGHT'
+        import ast
+        import contextlib
+        import fcntl
+        import importlib
+        import json
+        import multiprocessing
+        import os
+        from pathlib import Path
+        import re
+        import sqlite3
+        import subprocess
+        import sys
+        import tempfile
+        import zoneinfo
+
+        def require(condition, code):
+            if not condition:
+                raise SystemExit(f"HOLD_RUNTIME_DEPENDENCY {code}")
+
+        def main():
+            source = Path("/src")
+            script_paths = sorted([*source.glob("lab/*.py"), *source.glob("personal-swing/*.py")])
+            assets = [source / "personal-swing" / name for name in ("nasdaq_watchlist_477.json", "requirements.txt")]
+            require(len(script_paths) == 16 and all(p.is_file() and os.access(p, os.R_OK) for p in [*script_paths, *assets]),
+                    "SOURCE_FILES")
+            require(Path.cwd() == source / "personal-swing", "WORKING_DIRECTORY")
+            require(os.environ.get("TMPDIR") == "/tmp" and Path.home() == Path("/tmp/home"), "TEMP_ENVIRONMENT")
+            require(all(os.access(p, os.W_OK | os.X_OK) for p in ("/tmp", "/tmp/home", "/deps/venv", "/dev/shm")),
+                    "WRITABLE_RUNTIME_PATHS")
+            for command in ("/usr/bin/env", "/usr/bin/mkdir", "/bin/sh", "/usr/bin/git"):
+                require(os.path.isfile(command) and os.access(command, os.X_OK), f"EXECUTABLE {command}")
+
+            # Audit the actual approved files before importing any project module.
+            imports = set()
+            for path in script_paths:
+                for node in ast.walk(ast.parse(path.read_bytes(), filename=str(path))):
+                    if isinstance(node, ast.Import):
+                        imports.update(alias.name for alias in node.names)
+                    elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                        imports.add(node.module)
+
+            # Both modules are lazy imports on excluded Neon or live authority paths.
+            excluded = {"neon_shadow_v3", "natural_run_readonly_probe"}
+            require(excluded <= imports, "EXPECTED_PRODUCTION_ONLY_IMPORTS")
+            for name in sorted((imports - excluded) | {"numpy", "pandas", "pyluach", "toolz", "tzdata", "dateutil", "korean_lunar_calendar"}):
+                try:
+                    importlib.import_module(name)
+                except Exception as error:
+                    raise SystemExit(f"HOLD_RUNTIME_IMPORT module={name} error={type(error).__name__}") from error
+
+            from exchange_calendars import get_calendar
+            from pandas import Timestamp
+
+            require(zoneinfo.ZoneInfo("America/New_York").key == "America/New_York", "TIMEZONE_DATA")
+            require(get_calendar("XNAS").is_session(Timestamp("2026-12-10")), "XNAS_CALENDAR")
+            require(bool(json.loads(assets[0].read_bytes())), "WATCHLIST_JSON")
+
+            with tempfile.TemporaryDirectory(prefix="nasdaq-runtime-") as folder:
+                work = Path(folder)
+                # Use the same temporary layout and local Git command shapes as the test suite.
+                git_env = {
+                    "PATH": "/usr/bin:/bin", "HOME": folder, "LC_ALL": "C",
+                    "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+                    "GIT_TERMINAL_PROMPT": "0",
+                }
+                def git(*args, data=None):
+                    return subprocess.run(
+                        ["/usr/bin/git", *args], input=data, env=git_env,
+                        capture_output=True, check=True, timeout=10,
+                    ).stdout.strip()
+
+                version = git("--version").decode("ascii")
+                authority = work / "authority.git"
+                git("init", "--bare", "--object-format=sha1", str(authority))
+                command = (f"--git-dir={authority}", "-c", "core.hooksPath=/dev/null")
+                payload = b"nasdaq-offline-runtime-preflight"
+                oid = git(*command, "hash-object", "-w", "--stdin", data=payload)
+                require(re.fullmatch(rb"[0-9a-f]{40}", oid), "GIT_SHA1")
+                ref = "refs/omega-offline-lab/preflight"
+                git(*command, "update-ref", "--stdin", data=b"start\ncreate " + ref.encode() + b" " + oid + b"\nprepare\ncommit\n")
+                require(git(*command, "rev-parse", "--verify", ref) == oid, "GIT_REF_READBACK")
+                require(git(*command, "cat-file", "blob", oid) == payload, "GIT_BLOB_READBACK")
+
+                lock = work / "daily.lock"
+                with lock.open("a+") as held, lock.open("a+") as contender:
+                    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    try:
+                        fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        pass
+                    else:
+                        raise SystemExit("HOLD_RUNTIME_DEPENDENCY FLOCK_CONTENTION")
+                staged = work / "checkpoint.tmp"
+                staged.write_bytes(payload)
+                destination = work / "checkpoint.json"
+                os.replace(staged, destination)
+                require(destination.read_bytes() == payload, "ATOMIC_REPLACE")
+
+                with contextlib.closing(sqlite3.connect(work / "epoch.sqlite", isolation_level=None)) as db:
+                    db.execute("PRAGMA synchronous=FULL")
+                    db.execute("CREATE TABLE test (id INTEGER PRIMARY KEY)")
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute("INSERT INTO test VALUES (1)")
+                    db.execute("COMMIT")
+                    require(db.execute("SELECT id FROM test").fetchone() == (1,), "SQLITE_TRANSACTION")
+
+            for name in ("fork", "spawn"):
+                ctx = multiprocessing.get_context(name)
+                with contextlib.closing(ctx.Queue()) as values:
+                    gate = ctx.Event()
+                    gate.set()
+                    require(gate.is_set(), f"MULTIPROCESS_EVENT {name}")
+                    values.put(name)
+                    require(values.get(timeout=5) == name, f"MULTIPROCESS_QUEUE {name}")
+                worker = ctx.Process(target=os.getpid)
+                worker.start()
+                worker.join(10)
+                if worker.is_alive():
+                    worker.terminate()
+                    worker.join(5)
+                require(worker.exitcode == 0, f"MULTIPROCESS_START {name}")
+                worker.close()
+
+            print(f"RUNTIME_PREFLIGHT_PASS python={sys.version.split()[0]} {version} sqlite={sqlite3.sqlite_version} imports=ok storage=ok process=ok git_transaction=ok")
+
+
+        if __name__ == "__main__":
+            main()
+        PREFLIGHT
+        PYTHONPATH=/src/lab:/src/personal-swing "$py" /tmp/nasdaq-runtime-preflight.py
         PYTHONPATH=/src/lab "$py" - <<'PYTHON'
         import unittest
 
@@ -141,6 +273,7 @@ jobs:
         PYTHON
         CONTAINER
     - name: Verify source integrity after tests
+      if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
       shell: bash
       run: |
         set -euo pipefail
@@ -164,3 +297,4 @@ jobs:
         77b34dc665f98494787582625084a17c37519fa5a84777cb143d10cfd1faee0e  personal-swing/test_local_quota_recovery.py
         ea52f27ce459c9cdcfda61bf4b83cd04218e738dd09fcc2d6da2fd2f4fc32a5c  personal-swing/tracker.py
         FILES
+        printf 'SOURCE_INTEGRITY_PASS files=18/18\n'
